@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import '../styles/logo-animations.css';
-import VoiceAssistantButton from '@/components/VoiceAssistantButton';
+import VapiAssistantWidget from '@/components/VapiAssistantWidget';
 import CartSheet from '@/components/CartSheet';
 
 type LayoutProps = {
@@ -204,8 +204,8 @@ const Layout = ({ children, transparentHeader = false }: LayoutProps) => {
           </div>
         </div>
       </footer>
-      {/* Voice assistant floating button */}
-      <VoiceAssistantButton />
+      {/* Voice assistant widget */}
+      <VapiAssistantWidget />
       {/* Scroll-to-top button */}
       <button
         onClick={() => window.scrollTo({top: 0, behavior: 'smooth'})}

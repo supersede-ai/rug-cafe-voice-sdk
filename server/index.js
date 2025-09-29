@@ -1,4 +1,4 @@
-// Minimal token + booking server for local dev.
+// Minimal assistant helper (bookings + analytics) for local dev.
 // Node 18+ for built-in fetch and ESM support.
 // Load local .env vars for convenience in dev.
 import 'dotenv/config';
@@ -16,45 +16,6 @@ function writeCORS(res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
-}
-
-const sessionConfig = {
-  session: {
-    type: 'realtime',
-    model: process.env.REALTIME_MODEL || 'gpt-realtime',
-    audio: { output: { voice: process.env.REALTIME_VOICE || 'marin' } },
-  },
-};
-
-async function handleToken(_req, res) {
-  const apiKey = process.env.OPENAI_API_KEY || '';
-  if (!apiKey) {
-    res.writeHead(500, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ error: 'OPENAI_API_KEY missing on server' }));
-    return;
-  }
-  try {
-    const r = await fetch('https://api.openai.com/v1/realtime/client_secrets', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(sessionConfig),
-    });
-    const data = await r.json();
-    const value = data?.client_secret?.value || data?.value;
-    if (!value) {
-      res.writeHead(r.status || 500, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: 'Failed to mint ephemeral token', raw: data }));
-      return;
-    }
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ value }));
-  } catch (err) {
-    res.writeHead(500, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ error: 'Token generation error', details: String(err) }));
-  }
 }
 
 // --- File-based persistence for local bookings ---
@@ -103,10 +64,6 @@ const server = http.createServer(async (req, res) => {
 
   try {
     const url = new URL(req.url || '', `http://${req.headers.host}`);
-    if (req.method === 'GET' && url.pathname === '/api/voice/token') {
-      await handleToken(req, res);
-      return;
-    }
     if (req.method === 'GET' && url.pathname === '/api/voice/metrics') {
       await handleVoiceMetrics(req, res);
       return;
@@ -294,7 +251,7 @@ function listenWithFallback(server, startPort, attempts = 10) {
         const addr = server.address();
         const actual = typeof addr === 'object' && addr ? addr.port : port;
         await writePortFile(actual);
-        console.log(`[voice-token-server] listening on :${actual}`);
+        console.log(`[assistant-server] listening on :${actual}`);
         resolve(actual);
       });
       server.listen(port);
@@ -304,7 +261,7 @@ function listenWithFallback(server, startPort, attempts = 10) {
 }
 
 listenWithFallback(server, PORT_ENV).catch((err) => {
-  console.error('[voice-token-server] failed to start', err);
+  console.error('[assistant-server] failed to start', err);
   process.exit(1);
 });
 

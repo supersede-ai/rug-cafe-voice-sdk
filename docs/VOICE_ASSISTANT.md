@@ -1,141 +1,98 @@
-# Rug Café Voice Assistant (SDK)
+# Rug Café Assistant (Vapi Widget)
 
-On-brand, floating voice assistant that lets visitors ask questions like “What time are you open today?” or “Do you have vegan options?” and get spoken answers in real time. This module is reusable across sites and built on the OpenAI Agents SDK Realtime API.
+Floating chat + voice assistant powered by the Vapi web widget. Visitors can ask about menu items, dietary options, opening hours, book tables, or add products to their basket while keeping the experience on-brand.
 
 ## Quick Start
 
 Prereqs
 - Node.js >= 18 (recommended >= 18.18)
-- An OpenAI API key (server-side only)
-- A modern browser (Chrome/Edge recommended) with microphone access
+- Vapi public key + assistant ID (create in the Vapi dashboard)
+- Optional: Supabase project for bookings/analytics
 
 Steps
-1) Install deps: `npm install`
-2) Copy env file: `cp .env.example .env` and set `OPENAI_API_KEY=<your_key>`
-   - Optional (for analytics dashboard): set `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`
-3) Start token server (terminal 1): `npm run voice:server`
-4) Start Vite dev (terminal 2): `npm run dev`
-5) Open the printed localhost URL (e.g., http://localhost:8080 or http://localhost:8082)
-6) Click the “Ask The Rug” mic button, allow microphone access, and speak
+1. Install deps: `npm install`
+2. Copy env file: `cp .env.example .env`
+3. Populate:
+   - `VITE_VAPI_PUBLIC_KEY=<your_public_key>`
+   - `VITE_VAPI_ASSISTANT_ID=<your_assistant_id>`
+   - Optional analytics: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`
+4. Start the local helper (terminal 1): `npm run api:server`
+5. Start Vite dev server (terminal 2): `npm run dev`
+6. Open the printed localhost URL, click the “Ask The Rug” widget, try both chat and voice, book a table, and add a product to the cart.
 
 ## How It Works
 
-High level
-- The browser UI shows a floating, on-brand mic button sitewide.
-- On click, the frontend asks our tiny Node server for an ephemeral token.
-- The frontend uses that token to connect a Realtime session via the Agents SDK, which automatically handles microphone input and audio output over WebRTC.
-
-Components
-- `server/index.js` (Node server)
-  - `GET /api/voice/token` mints an ephemeral client token using your standard API key (server-side).
-  - Sets defaults (model/voice) via env variables.
-- `src/modules/voice-assistant/client.ts` (SDK client)
-  - Uses `@openai/agents/realtime` (`RealtimeAgent`, `RealtimeSession`).
-  - Builds concise on-brand instructions and includes a clipped snapshot of the current page’s visible text to ground the assistant’s answers.
-  - Exposes `start()`/`stop()` and status updates.
-  - Generates a `sessionId` and logs lightweight analytics to `/api/voice/actions` (connection timing, first response, tool results, session end, rating).
-- `src/components/VoiceAssistantButton.tsx` (UI)
-  - Floating gradient mic button with status text and pulse animation.
-  - Calls the client’s `start()`/`stop()`.
-- `src/components/Layout.tsx`
-  - Renders the Voice Assistant button in the site layout so it appears on every page.
-
-Data/Context
-- Default approach: page-snapshot grounding.
-  - When the mic starts, the client captures a clipped snapshot of the page’s visible text (innerText) and includes it in the agent’s instructions.
-  - If your Hours/Menu/Address are present on the page, the assistant will use that content to answer.
-- Optional (advanced): callable tools for “hours”/“menu”.
-  - You can extend the assistant with SDK tools that fetch canonical data from your server (e.g., `/api/voice/context`).
-  - We reverted this for now to keep things stable, but see “Adding Rich Context Later” below for how to re-enable.
-
-Security
-- Your standard API key lives only on the server in `.env`.
-- The browser gets only an ephemeral token, valid for a short time.
-- `.env` is git-ignored.
+- `src/components/VapiAssistantWidget.tsx` loads the widget script once, renders the floating launcher, and keeps UI state in sync (mode, status, feedback chip).
+- We feed dynamic context through `assistant-overrides`:
+  - `page_context`: clipped snapshot of the current page text.
+  - `product_catalogue`: concise list of coffee products.
+  - `integration_protocol`: instructions that teach the assistant how to emit structured `action` code blocks so the client can perform in-app actions.
+- Widget events (`message`, `call-start`, `call-end`, `error`) are wired to local handlers:
+  - `add_to_basket` → updates the cart via `src/lib/cart.ts` and shows confirmation.
+  - `clear_basket` → wipes the cart.
+  - `book_table` → posts to `/api/booking`, persisting to Supabase (or JSON fallback) and notifies the widget.
+- A small mode toggle (chat / voice) sits beside the launcher to expose both interaction styles without losing branding.
 
 ## Configuration
 
 Environment variables (see `.env.example`)
-- `OPENAI_API_KEY` (server only): Your standard API key for minting ephemeral client tokens.
-- `REALTIME_MODEL` (default: `gpt-realtime`): Realtime model to use.
-- `REALTIME_VOICE` (default: `marin`): Voice for spoken responses.
-- `VITE_VOICE_TOKEN_URL` (default: `/api/voice/token`): Frontend path to your token endpoint.
-- `VITE_VOICE_TRANSCRIBE_ENABLED` (default: `true`): Enable input audio transcription for text-based features.
-- `VITE_VOICE_TRANSCRIBE_MODEL` (default: `gpt-4o-mini-transcribe`): Transcription model name.
-- `VITE_VOICE_GOODBYE_DELAY_MS` (default: `4000`): Delay before disconnect when the agent says a goodbye and calls the tool, to avoid cutting off audio.
-- `VITE_VOICE_LOCAL_END_DETECT_ENABLED` (default: `false`): Toggle client-side end-of-session heuristics. Off by default; we rely on the agent to infer the end and call the `end_session` tool.
-- `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` (server only): Enable serverless analytics endpoints to persist session metrics and ratings.
+- `VITE_VAPI_PUBLIC_KEY` — public key from dashboard.vapi.ai (safe in client code).
+- `VITE_VAPI_ASSISTANT_ID` — assistant ID to load.
+- `VITE_VAPI_DEFAULT_MODE` (optional) — `voice` or `chat`; controls the initial toggle state.
+- `VITE_ASSISTANT_VERSION` (optional) — label included with analytics events (`vapi-widget-v1` default).
+- `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` — optional for analytics + bookings in production.
 
-Branding & Prompt
-- Change voice: set `REALTIME_VOICE` in `.env`.
-- Adjust the assistant’s personality/tone: update the `instructions` string passed from `VoiceAssistantButton.tsx` to the client.
-- Placement/look: tweak classes in `src/components/VoiceAssistantButton.tsx`.
+Widget props (set in `VapiAssistantWidget.tsx`)
+- `mode` and the selector determine whether the widget starts in chat or voice mode; users can toggle freely.
+- Button + theme colours are aligned with the existing gradient (`from-[#E3833B] to-[#FFB347]`).
+- Labels (`main-label`, `start-button-text`, `empty-*`) mirror the previous UI copy.
 
-Ports
-- Token server: defaults to `http://localhost:8787` but will auto-increment if busy; it writes the chosen port to `server/.port`.
-- Vite dev server: tries `8080` then auto-increments.
-- During dev, Vite reads `server/.port` to proxy `/api` to the correct token server port automatically.
+## Files of Interest
+- `src/components/VapiAssistantWidget.tsx` — main integration + action handling.
+- `src/types/vapi-widget.d.ts` — JSX typings for the custom element.
+- `server/index.js` — local API helper (bookings, analytics endpoints).
+- `api/booking.ts`, `api/bookings.ts` — Vercel functions for production.
+- `src/lib/cart.ts` — cart store used by the assistant when handling basket actions.
+- `docs/REQUIREMENTS.md` — checklist and troubleshooting.
 
-## Key Files
-- `server/index.js` — ephemeral token server
-- `src/modules/voice-assistant/client.ts` — Agents SDK-based voice client
-- `src/components/VoiceAssistantButton.tsx` — floating mic UI
-- `src/components/Layout.tsx` — global integration
-- `vite.config.ts` — proxies `/api` to `:8787` during dev
-- `.env.example` — environment template
+## Action Protocol
 
-## UI States
+The assistant is expected to emit fenced code blocks labelled `action` containing JSON. Supported actions:
 
-- The floating mic button reflects session lifecycle: “Connecting…”, “Listening…”, “Ending…”, then returns to the idle label.
-- On end, the button auto-toggles off after teardown to avoid stale active state.
-- Rating prompt: The assistant asks for a 1–5 rating only if a reservation was successfully created during the session and the conversation is ending. Otherwise, it does not ask for a rating.
+```action
+{ "type": "add_to_basket", "items": [{ "product": "Resolute House Blend", "quantity": 1 }] }
+```
 
-## Adding Rich Context Later (Optional)
+- `add_to_basket`: list of `{ product, quantity }`; product can be name or ID.
+- `clear_basket`: no payload required.
+- `book_table`: `{ date, time, partySize, name, contact: { email|phone }, specialRequests? }`.
 
-If you want the model to have reliable, structured access to opening hours, address, and the full menu:
-1) Add a server endpoint (e.g., `GET /api/voice/context`) that returns JSON for hours/address and menu markdown/content.
-2) Define SDK tools in `client.ts` (via `tool(...)`) that fetch from `/api/voice/context` and return structured data.
-3) Add those tools to the `new RealtimeAgent({ tools: [...] })` so the model can call them when needed.
+When the widget fires a `message` event with one of these actions, the client executes it locally and dispatches a `client-action-complete` event back to the widget so the agent can acknowledge success/failure.
 
-We briefly implemented this and then reverted for now so you can commit a stable baseline. Reintroducing it is straightforward and keeps the default behavior intact.
+## Analytics & Admin Dashboard
 
-## Production Notes
-- Keep the token server behind HTTPS and a reverse proxy (e.g., Nginx) in production.
-- Do not expose `OPENAI_API_KEY` to the browser; only the ephemeral token should be sent to clients.
-- Set `VITE_VOICE_TOKEN_URL` to your deployed `/api/voice/token` endpoint.
-- Ensure outbound access to `https://api.openai.com` from your server.
+- `server/index.js` exposes `/api/voice/actions`, `/api/voice/metrics`, `/api/voice/sessions` for compatibility with the admin dashboard (`/admin/voice`).
+- `VapiAssistantWidget` continues to post basket + booking events so session metrics remain accurate.
+- Configure Supabase (`voice_sessions` table) using the schema in `README.md` to persist analytics beyond local JSON.
+
+## Customising the Experience
+
+- Update branding: tweak the gradient or chip styles in `VapiAssistantWidget.tsx`.
+- Expose additional modes or filters: extend the toggle UI or add new widget props.
+- Extend context: enrich `page_context` or append more structured data to `assistant-overrides`.
+- Additional actions: expand the `supportedActions` list in `VapiAssistantWidget.tsx` and teach the assistant about the new action in `ACTION_PROTOCOL`.
 
 ## Troubleshooting
-- Mic prompt doesn’t appear: check browser site permissions; try Chrome.
-- Button opens `/book`: ensure the mic button sits above other floating links; we set a higher z-index. If needed, move the mic to the left or raise it slightly.
-- Token errors: make sure `npm run voice:server` is running and `OPENAI_API_KEY` is set.
-- Port conflicts: Vite auto-increments; check terminal output for the final URL.
 
-## Ending Sessions (Goodbye)
+- Widget not loading: ensure the script URL is reachable (allows async loading) and the Vapi key/assistant ID are valid.
+- Mic blocked: Vapi widget requests permissions automatically; check browser settings if the call never starts.
+- Basket not updating: confirm the assistant outputs the `action` code block and that the product name/ID matches catalogue entries.
+- Booking failures: inspect the network tab for `/api/booking` responses; the helper server returns validation errors with helpful messages.
+- Analytics empty: confirm Supabase credentials in `.env` and that `/api/voice/actions` receives events (see browser network tab).
 
-Default behavior (agent-driven)
-- The agent infers when the conversation has ended from user intent. When appropriate, it says a brief, natural goodbye in the user’s language and then calls the `end_session` tool to close the connection.
-- We increased the goodbye delay (`VITE_VOICE_GOODBYE_DELAY_MS`) so the spoken goodbye is not cut off before disconnect.
-- The client does not use local keyword detection by default.
+## Production Notes
 
-Optional local detection (off by default)
-- You can experiment with client-side end-intent detection by setting `VITE_VOICE_LOCAL_END_DETECT_ENABLED=true`.
-- We deliberately ship with no local keyword list configured. If you enable this flag without adding phrases, local detection will remain effectively inactive.
-- To customize, edit `src/modules/voice-assistant/end-intent.ts` to add phrases and heuristics. Be cautious: overly broad keywords (e.g., “stop”) can cause mid-task session endings.
-
-UX guardrails
-- The agent is instructed not to end the session while it is collecting details or before executing a requested action (e.g., during reservation flow).
-- If you do enable local detection, the client will require explicit confirmation in risky contexts (e.g., immediately after the assistant asked a question), preventing premature disconnects.
-
-You can still stop the assistant manually at any time by clicking the mic button again.
-
-## Ratings & Analytics
-
-The assistant records session analytics; rating collection is gated to successful bookings.
-
-- Session lifecycle: the client generates a `sessionId` at start and posts events to `/api/voice/actions`.
-- Captured metrics: connection and first-response timing, turn counts, tool success/error counts, basket adds and item quantity, booking count, end reason, completion, version, page path, UTM, and coarse device/browser/OS.
-- Rating: the assistant may ask for a 1–5 rating only if a reservation was successfully created in the current session and the conversation is ending. The `record_rating` tool will no-op if no booking occurred (logged as `rating_skipped_no_booking`).
-- Admin: open `/admin/voice` to see aggregates. Serverless routes: `/api/voice/actions`, `/api/voice/metrics`, `/api/voice/sessions`.
-
-Disable ratings: remove the `record_rating` tool and the related prompt line from the instructions in `client.ts`.
+- The Vapi public key is safe to ship; no private keys are exposed to the browser.
+- Host the API helper (or equivalent serverless functions) behind HTTPS so bookings and analytics remain secure.
+- Audit the assistant prompt in the Vapi dashboard to keep instructions aligned with `integration_protocol`.
+- Consider route-based overrides (e.g., different context for `/menu`) by expanding the data passed to `assistant-overrides`.

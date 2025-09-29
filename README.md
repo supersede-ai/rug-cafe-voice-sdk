@@ -1,6 +1,6 @@
-# The Rug Café — Website & Voice Assistant
+# The Rug Café — Website & AI Assistant
 
-This repo contains the Rug Café site (Vite + React + Tailwind + shadcn) and an on-brand, floating voice assistant powered by the OpenAI Agents SDK (Realtime, WebRTC).
+This repo contains the Rug Café site (Vite + React + Tailwind + shadcn) and an on-brand assistant powered by the Vapi web widget for real-time voice and chat.
 
 ## Project Info
 - Live URL: https://rug-cafe-vibe-maker.com
@@ -10,7 +10,7 @@ This repo contains the Rug Café site (Vite + React + Tailwind + shadcn) and an 
 
 Prereqs
 - Node.js >= 18 (recommended >= 18.18)
-- An OpenAI API key (server-side only)
+- Vapi public key & assistant ID (dashboard.vapi.ai) — safe for client use
 
 Setup
 ```sh
@@ -18,38 +18,38 @@ git clone <YOUR_GIT_URL>
 cd <YOUR_PROJECT_NAME>
 npm install
 cp .env.example .env
-# edit .env and set OPENAI_API_KEY=<your_key>
-# optional (required to log voice analytics in local dev):
-# set SUPABASE_URL=... and SUPABASE_SERVICE_ROLE_KEY=...
+# edit .env and set VITE_VAPI_PUBLIC_KEY=<your_public_key>
+# edit .env and set VITE_VAPI_ASSISTANT_ID=<your_assistant_id>
+# optional (analytics/bookings in dev): set SUPABASE_URL=... and SUPABASE_SERVICE_ROLE_KEY=...
 ```
 
 Run (two terminals)
 ```sh
-# Terminal 1: token server (mints ephemeral client tokens)
-npm run voice:server
+# Terminal 1: local API helper for bookings & analytics
+npm run api:server
 
 # Terminal 2: dev server (auto-picks port if 8080 is busy)
 npm run dev
 ```
 
-Open the printed localhost URL, click the “Ask The Rug” mic button, allow mic access, and speak.
+Open the printed localhost URL, click the “Ask The Rug” widget, and confirm both chat and voice flows.
 
-## Voice Assistant Docs
-- Overview & detailed guide: docs/VOICE_ASSISTANT.md
+## Assistant Docs
+- Widget integration guide: docs/VOICE_ASSISTANT.md
 - Requirements & setup checklist: docs/REQUIREMENTS.md
  - Admin analytics: open `/admin/voice` locally or after deploy
 
 ## How It Works (Current)
-- The browser asks our tiny Node server (`server/index.js`) for an ephemeral token (never exposes the standard key to the client).
-- The frontend initializes a Realtime session via the OpenAI Agents SDK (WebRTC), which handles microphone input and audio output.
-- To ground answers, the assistant includes a clipped snapshot of the current page’s visible text in its instructions. If Hours or Menu are visible on the page, it can answer based on that.
-- You can later add server-backed tools (e.g., `getHours`, `getMenu`) for canonical data. We’ve kept the baseline simple for now; see “Adding Rich Context Later” in docs/VOICE_ASSISTANT.md.
+- The Vapi web widget script is loaded once (see `src/components/VapiAssistantWidget.tsx`) and renders a floating launcher that matches the Rug Café branding.
+- We pass the Vapi public key + assistant ID, plus dynamic context (`page_context`, `product_catalogue`, integration protocol) via `assistant-overrides` so the agent understands the current page and menu.
+- The component listens for widget events (`message`, `call-start`, `call-end`, `error`) to keep UI state in sync and trigger app actions (e.g., add-to-basket, booking API calls).
+- Local analytics still post to `/api/voice/actions`, so the admin dashboard keeps working regardless of voice/chat mode.
 
 ## Editing the Site
 Use your preferred IDE or edit in GitHub. For local dev, install Node, clone, install deps, and run `npm run dev`.
 
 ## Deployment
-Bring your own hosting. Ensure the token server runs behind HTTPS, set `VITE_VOICE_TOKEN_URL` to your deployed `/api/voice/token`, and keep `OPENAI_API_KEY` server-side.
+Bring your own hosting. Deploy the Vite build + API helper, set `VITE_VAPI_PUBLIC_KEY` and `VITE_VAPI_ASSISTANT_ID` in your hosting env, and ensure the API helper (`server/index.js`) is accessible over HTTPS for bookings/analytics.
 
 ## Custom Domain
 Configure DNS and hosting according to your platform’s guidance.
@@ -172,4 +172,4 @@ Troubleshooting
   - `ALTER TABLE voice_sessions ADD COLUMN IF NOT EXISTS device_type text;`
   - `ALTER TABLE voice_sessions ADD COLUMN IF NOT EXISTS browser text;`
   - `ALTER TABLE voice_sessions ADD COLUMN IF NOT EXISTS os text;`
-- Ensure local `.env` includes `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` and restart `npm run voice:server`.
+- Ensure local `.env` includes `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` and restart `npm run api:server`.
